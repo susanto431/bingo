@@ -11,13 +11,14 @@
           "seed": { ".validate": "newData.isString() && newData.val().length < 40" },
           "calls": { ".validate": "newData.isString() && newData.val().length < 120" },
           "mode": { ".validate": "newData.val() === 'tap' || newData.val() === 'auto'" },
+          "max": { ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 50 && newData.val() % 1 === 0" },
           "created": { ".validate": "newData.isNumber()" },
           "$other": { ".validate": false }
         },
         "seats": {
           "$n": {
             ".write": "auth != null && root.child('rooms').child($room).child('host').exists() && (!data.exists() || data.child('uid').val() === auth.uid) && (!newData.exists() || newData.child('uid').val() === auth.uid)",
-            ".validate": "$n.matches(/^[1-6]$/) && newData.hasChildren(['uid', 'name'])",
+            ".validate": "$n.matches(/^([1-9]|[1-4][0-9]|50)$/) && newData.hasChildren(['uid', 'name'])",
             "uid": { ".validate": "newData.isString()" },
             "name": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 14" },
             "online": { ".validate": "newData.isBoolean()" },

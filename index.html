@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>BINGO</title>
-<meta name="description" content="Live 6x6 bingo for one host and up to six phones. No account needed.">
+<meta name="description" content="Live 6x6 bingo for one host and up to 50 phones. No account needed.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&display=swap">
 <style>
@@ -104,22 +104,24 @@ input:focus{outline:0;border-color:var(--ink)}
 .invite>div:last-child{flex:1 1 150px}
 #copy{margin-top:8px;font-size:15px;min-height:44px;background:var(--lilac)}
 #mode{background:var(--lilac)}
+#max{width:76px;min-height:44px;padding:4px;text-align:center}
+#ps,#host .podium{max-height:380px;overflow-y:auto}
 </style>
   <section id="home">
     <h1 class="word" aria-label="BINGO"><span>B</span><span>I</span><span>N</span><span>G</span><span>O</span></h1>
     <form class="panel" id="form">
       <label>Your name<input id="name" maxlength="14" autocomplete="off" autocapitalize="words"></label>
       <label>Game code<input id="code" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
-      <button class="main" id="join">Join the game</button>
+      <button class="main" id="join" disabled>Join the game</button>
     </form>
     <p id="err" role="alert"></p>
-    <button id="goHost" type="button">Host a new game</button>
+    <button id="goHost" type="button" disabled>Host a new game</button>
     <button id="resume" type="button" style="width:100%;margin-top:10px" hidden></button>
     <div class="panel how">
       <h2>How to play</h2>
       <ol>
         <li>The host presses Host a new game and shares the QR code or link.</li>
-        <li>Up to six players join with a name. No account needed.</li>
+        <li>Players join with a name. No account needed. The host sets how many can join, from 1 to 50.</li>
         <li>Every card holds the numbers 1 to 36, shuffled differently.</li>
         <li>The host spins. Tap each number on your card when it is called.</li>
         <li>Fill a line of six (across, down or diagonal), then press BINGO first.</li>
@@ -155,6 +157,7 @@ input:focus{outline:0;border-color:var(--ink)}
         <div class="panel invite"><div id="qr"></div><div><p>Game code</p><p id="big"></p><button id="copy">Copy invite link</button></div></div>
         <div class="panel"><h2>Numbers called, in order</h2><p class="none">No numbers yet.</p><ol class="calls"></ol></div>
         <div class="panel"><h2 id="pTitle">Players</h2><ul class="ps" id="ps"></ul><p id="nobody" class="none">Nobody has joined yet.</p>
+          <div class="row"><label for="max">Player limit</label><div class="step"><button id="less" aria-label="Lower the player limit">−</button><input id="max" inputmode="numeric" maxlength="2" autocomplete="off"><button id="more" aria-label="Raise the player limit">+</button></div></div>
           <div class="row"><span id="modeL"></span><button id="mode">Change</button></div>
           <button id="reset">New game, shuffle all cards</button>
         </div>
@@ -242,17 +245,20 @@ function confetti(){
 
 const el=(t,txt,cls)=>{const e=document.createElement(t);if(txt!=null)e.textContent=txt;if(cls)e.className=cls;return e};
 /* ---- state ---- */
-const MAX=6,DB=()=>firebase.database();
+const MAX=50,START=6,DB=()=>firebase.database();
 let uid=null,room=null,data=null,ref=null,view='home',online=false,spinning=false,busy=false,rot=0,armed=0,hint='',hintT=0,marks=new Set(),markKey='',seen=new Set(),loaded=false,dead=false;
 const store={get(k){try{return localStorage.getItem('bingo-'+k)}catch{return null}},set(k,v){try{v==null?localStorage.removeItem('bingo-'+k):localStorage.setItem('bingo-'+k,v)}catch{}}};
 const calls=()=>[...new Set(String(data?.state?.calls||'').split(',').map(Number))].filter(n=>Number.isInteger(n)&&n>0&&n<=N);
 // Firebase returns {1:..,2:..} as an array when keys are dense, so read by key either way
 const seats=()=>Array.from({length:MAX},(_,i)=>({seat:i+1,...(data?.seats?.[i+1]||{})})).filter(s=>typeof s.uid==='string');
 const mine=()=>seats().find(s=>s.uid===uid);
+// The host sets the limit for each game. Games start at 6 and can go up to 50.
+let want=0,wantT=0;
+const limit=()=>want||data?.state?.max||START;
 const auto=()=>data?.state?.mode==='auto';
 const card=s=>makeCard(data.state.seed,s);
 const nm=s=>String(s.name||'Player '+s.seat).slice(0,14);
-const ordinal=n=>n+(['th','st','nd','rd'][n]||'th');
+const ordinal=n=>n+(n%100>10&&n%100<14?'th':['th','st','nd','rd'][n%10]||'th');
 // Every screen re-checks each win against the numbers called, so a false claim never counts.
 function winners(){
   if(!data?.state)return[];const c=calls();
@@ -289,7 +295,7 @@ function onRoom(snap){
 }
 function say(t){hint=t;clearTimeout(hintT);hintT=setTimeout(()=>{hint='';render()},3500)}
 function watch(code){ref?.off();room=code;data=null;loaded=false;markKey='';ref=DB().ref('rooms/'+code);return new Promise((ok,no)=>{let f=true;ref.on('value',s=>{onRoom(s);if(f){f=false;ok()}},e=>{no(e);leaveRoom('The game could not be loaded.')})})}
-function leaveRoom(msg){ref?.off();ref=null;room=null;data=null;view='home';loaded=false;spinning=false;store.set('room',null);fail(msg||'');render()}
+function leaveRoom(msg){ref?.off();ref=null;room=null;data=null;want=0;clearTimeout(wantT);view='home';loaded=false;spinning=false;store.set('room',null);fail(msg||'');render()}
 function fail(m){$('err').textContent=m||''}
 const problem=e=>{console.error(e);const c=String(e?.code||e?.message||'');return /network|disconnect/i.test(c)?'No connection. Check the internet and try again.':/PERMISSION/i.test(c)?'The database refused this. Check that the rules from database.rules.json are published.':/operation-not-allowed|configuration-not-found|admin-restricted/i.test(c)?'Turn on Anonymous sign-in in Firebase Authentication.':'Something went wrong. Please try again.'};
 async function run(f){if(busy)return;busy=true;fail('');render();try{await f()}catch(e){fail(problem(e))}busy=false;render()}
@@ -299,16 +305,20 @@ const slow=p=>Promise.race([p,new Promise((_,n)=>setTimeout(()=>n({code:'network
 async function join(code,name){
   const base=DB().ref('rooms/'+code),snap=await slow(base.once("value"));
   if(!snap.exists()||!snap.val().state)return fail('No game with that code. Check it with the host.');
-  const s=snap.val().seats||{};let seat=0;
+  let v=snap.val(),s=v.seats||{},seat=0;const max=()=>v.state.max||START;
   for(let i=1;i<=MAX;i++)if(s[i]?.uid===uid)seat=i;
   if(seat)await slow(base.child('seats/'+seat).update({name,online:true}));
-  for(let i=1;i<=MAX&&!seat;i++){
-    if(s[i])continue;
+  // Try a random free seat, so a crowd joining together rarely collides; after a miss, look again
+  for(let t=0;t<MAX&&!seat;t++){
+    if(t){v=(await slow(base.once('value'))).val();if(!v?.state)return fail('This game has ended.');s=v.seats||{}}
+    const all=Array.from({length:MAX},(_,i)=>i+1),free=all.filter(i=>i<=max()&&!s[i]);
+    if(!free.length||all.filter(i=>s[i]).length>=max())break;
+    const i=free[rnd(free.length)];
     // A transaction, so two phones joining at once can never share a card
     try{const r=await slow(base.child('seats/'+i).transaction(c=>c===null?{uid,name,online:true}:undefined,null,false));if(r.committed&&r.snapshot.val()?.uid===uid)seat=i}
     catch(e){if(!/permission/i.test(String(e?.code||e?.message)))throw e}
   }
-  if(!seat)return fail('This game is full. Six players have joined.');
+  if(!seat)return fail('This game is full. The limit is '+max()+(max()===1?' player.':' players.'));
   view='play';store.set('name',name);store.set('room','play:'+code);await slow(watch(code));here();keepAwake();scrollTo(0,0);
 }
 async function host(){
@@ -316,13 +326,13 @@ async function host(){
   for(let t=0;t<6;t++){
     const code=Array.from({length:4},()=>L[rnd(L.length)]).join(''),r=DB().ref('rooms/'+code);
     if((await slow(r.once("value"))).exists())continue;
-    await slow(r.set({host:uid,state:fresh('tap')}));
+    await slow(r.set({host:uid,state:fresh('tap',START)}));
     return openHost(code);
   }
   fail('Could not create a game. Please try again.');
 }
 async function openHost(code){view='host';store.set('room','host:'+code);await slow(watch(code));if(view==='host'){invite();keepAwake();scrollTo(0,0)}}
-const fresh=mode=>({seed:newSeed(),calls:'',mode,created:firebase.database.ServerValue.TIMESTAMP});
+const fresh=(mode,max)=>({seed:newSeed(),calls:'',mode,max,created:firebase.database.ServerValue.TIMESTAMP});
 function here(){ // show who is connected
   const m=mine();if(!online||view!=='play'||!m)return;
   const o=ref.child('seats/'+m.seat+'/online');o.onDisconnect().set(false).then(()=>o.set(true)).catch(()=>{});
@@ -375,8 +385,19 @@ let armedNew=0;
 $('reset').onclick=()=>{
   if(spinning||busy)return;
   if(calls().length&&!armedNew){armedNew=setTimeout(()=>{armedNew=0;render()},4000);return render()}
-  clearTimeout(armedNew);armedNew=0;patch({state:fresh(data.state.mode),wins:null});
+  clearTimeout(armedNew);armedNew=0;patch({state:fresh(data.state.mode,limit()),wins:null});
 };
+function setMax(n){
+  want=Math.min(MAX,Math.max(1,seats().length,n||limit()));render();clearTimeout(wantT);wantT=setTimeout(saveMax,400);
+}
+async function saveMax(){
+  if(view!=='host'||!data||!want)return;
+  if(busy||spinning||!online)return wantT=setTimeout(saveMax,400);
+  const n=want;await patch({'state/max':n});if(want===n)want=0;render();
+}
+$('less').onclick=()=>setMax(limit()-1);$('more').onclick=()=>setMax(limit()+1);
+$('max').onchange=e=>{setMax(parseInt(e.target.value,10));e.target.value=limit()};
+$('max').onkeydown=e=>{if(e.key==='Enter')e.target.blur()};
 $('mode').onclick=()=>{if(!calls().length)patch({'state/mode':auto()?'tap':'auto'})};
 
 /* ---- the player's card ---- */
@@ -430,7 +451,7 @@ function render(pop){
     $('spin').disabled=lock||c.length===N||!s.length;
     $('spin').textContent=spinning?'Spinning…':c.length===N?'All numbers called':w.length?'Keep spinning':'Spin the wheel';
     $('hMsg').textContent=spinning?'':w.length?nm(w[w.length-1])+' got BINGO!':!s.length?'Waiting for players to join.':c.length?c.length+' of 36 numbers called':s.length+(s.length===1?' player is':' players are')+' ready. Give the wheel a spin.';
-    $('pTitle').textContent='Players, '+s.length+' of '+MAX;$('nobody').hidden=!!s.length;
+    $('pTitle').textContent='Players, '+s.length+' of '+limit();if(document.activeElement!==$('max'))$('max').value=limit();$('less').disabled=!online||limit()<=Math.max(1,s.length);$('more').disabled=!online||limit()>=MAX;$('nobody').hidden=!!s.length;
     $('ps').replaceChildren(...s.map(p=>{const x=w.find(y=>y.seat===p.seat),li=el('li',null,(x?'won ':'')+(p.online?'':'off')),b=el('button','Remove','x');
       b.setAttribute('aria-label','Remove '+nm(p));b.disabled=lock;b.onclick=()=>patch({['seats/'+p.seat]:null,['wins/'+p.seat]:null});
       li.append(el('span',nm(p)+(p.online?'':' (offline)')+(x?', '+ordinal(x.rank):'')),b);return li}));
